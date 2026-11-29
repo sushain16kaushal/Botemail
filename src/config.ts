@@ -16,8 +16,15 @@ const ConfigSchema = z.object({
   keywordGroups: z
     .record(z.string(), z.array(z.string().min(1)).min(1))
     .refine((g) => Object.keys(g).length > 0, "need at least one keyword group"),
+  /** Keywords (also listed in a group) that only count in posts, not comments. */
+  postsOnlyKeywords: z.array(z.string().min(1)).default([]),
   negativeKeywords: z.array(z.string().min(1)).default([]),
   subreddits: z.array(SubredditSchema).min(1),
+}).superRefine((c, ctx) => {
+  const all = new Set(Object.values(c.keywordGroups).flat().map((k) => k.toLowerCase()));
+  const unknown = c.postsOnlyKeywords.filter((k) => !all.has(k.toLowerCase()));
+  if (unknown.length)
+    ctx.addIssue({ code: "custom", path: ["postsOnlyKeywords"], message: `not in any keyword group: ${unknown.join(", ")}` });
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

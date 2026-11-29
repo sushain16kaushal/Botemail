@@ -5,6 +5,8 @@ export interface Item {
   kind: "post" | "comment";
   /** Reddit fullname-style id (t3_xxx for posts, t1_xxx for comments): used for dedupe. */
   key: string;
+  /** t3_ id of the thread (the post itself, or the comment's parent post). */
+  threadKey: string;
   id: string;
   subreddit: string;
   author: string;
@@ -26,12 +28,15 @@ export interface Match {
 export interface FilterRules {
   keywordGroups: Record<string, string[]>;
   negativeKeywords: string[];
+  /** Keywords that only count in posts (topic/brand words are chatter in comments). */
+  postsOnlyKeywords?: string[];
 }
 
 export function fromPost(p: RawPost): Item {
   return {
     kind: "post",
     key: `t3_${p.id}`,
+    threadKey: `t3_${p.id}`,
     id: p.id,
     subreddit: p.subreddit,
     author: p.author,
@@ -48,6 +53,7 @@ export function fromComment(c: RawComment): Item {
   return {
     kind: "comment",
     key: `t1_${c.id}`,
+    threadKey: c.link_id,
     id: c.id,
     subreddit: c.subreddit,
     author: c.author,
@@ -91,19 +97,23 @@ export function searchableText(item: Item): string {
 }
 
 export class Matcher {
-  private groups: Array<{ group: string; keyword: string; re: RegExp }>;
+  private groups: Array<{ group: string; keyword: string; re: RegExp; postsOnly: boolean }>;
   private negatives: RegExp[];
 
   constructor(rules: FilterRules) {
+    const postsOnly = new Set((rules.postsOnlyKeywords ?? []).map((k) => k.toLowerCase()));
     this.groups = Object.entries(rules.keywordGroups).flatMap(([group, kws]) =>
-      kws.map((keyword) => ({ group, keyword, re: keywordRegex(keyword) })),
+      kws.map((keyword) => ({ group, keyword, re: keywordRegex(keyword), postsOnly: postsOnly.has(keyword.toLowerCase()) })),
     );
     this.negatives = rules.negativeKeywords.map(keywordRegex);
   }
 
-  /** First matching keyword (config order), or null. */
-  findKeyword(text: string): { group: string; keyword: string } | null {
-    for (const g of this.groups) if (g.re.test(text)) return { group: g.group, keyword: g.keyword };
+  /** First matching keyword (config order), or null. In comments, posts-only keywords are ignored. */
+  findKeyword(text: string, kind: Item["kind"] = "post"): { group: string; keyword: string } | null {
+    for (const g of this.groups) {
+      if (g.postsOnly && kind === "comment") continue;
+      if (g.re.test(text)) return { group: g.group, keyword: g.keyword };
+    }
     return null;
   }
 
@@ -118,7 +128,23 @@ export class Matcher {
     if (item.kind === "post" && !flairAllowed(item.flair, opts.flairPrefixes)) return null;
     const text = searchableText(item);
     if (this.hasNegative(text)) return null;
-    const hit = this.findKeyword(text);
+    const hit = this.findKeyword(text, item.kind);
     return hit ? { item, ...hit } : null;
   }
+}
+
+/**
+ * One match per thread: if the post itself matched, drop its comments;
+ * otherwise keep only the newest matching comment of that thread.
+ * Input must be sorted newest first.
+ */
+export function onePerThread(matches: Match[]): Match[] {
+  const postThreads = new Set(matches.filter((m) => m.item.kind === "post").map((m) => m.item.threadKey));
+  const taken = new Set<string>();
+  return matches.filter((m) => {
+    if (m.item.kind === "post") return true;
+    if (postThreads.has(m.item.threadKey) || taken.has(m.item.threadKey)) return false;
+    taken.add(m.item.threadKey);
+    return true;
+  });
 }

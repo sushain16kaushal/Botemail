@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildHtml, buildSubject, escapeHtml } from "../src/brevo.js";
-import { flairAllowed, fromComment, fromPost, isRemoved, keywordRegex, Matcher } from "../src/filter.js";
+import { flairAllowed, fromComment, fromPost, isRemoved, keywordRegex, Matcher, onePerThread } from "../src/filter.js";
+import { loadConfig } from "../src/config.js";
+
+describe("config/targets.json", () => {
+  it("is valid", () => {
+    expect(() => loadConfig()).not.toThrow();
+  });
+});
 import { addSeen, advance, windowStart } from "../src/state.js";
 
 const rules = {
@@ -102,6 +109,27 @@ describe("negative keywords", () => {
   });
   it("does not trigger on substrings", () => {
     expect(m.evaluate(comment("before hire date, which HRMS?"))?.keyword).toBe("hrms");
+  });
+});
+
+describe("posts-only keywords", () => {
+  const m2 = new Matcher({ ...rules, keywordGroups: { hrms: ["hris", "payroll software"] }, postsOnlyKeywords: ["hris"] });
+  it("brand/topic words match posts but not comments", () => {
+    expect(m2.evaluate(post({ title: "Which HRIS for 50 people?", selftext: "" }))?.keyword).toBe("hris");
+    expect(m2.evaluate(comment("we put it in the HRIS"))).toBeNull();
+  });
+  it("intent phrases still match comments", () => {
+    expect(m2.evaluate(comment("any payroll software you recommend?"))?.keyword).toBe("payroll software");
+  });
+});
+
+describe("one match per thread", () => {
+  const c = (id: string, link: string, t: number) =>
+    m.evaluate(fromComment({ id, created_utc: t, subreddit: "x", body: "hrms?", permalink: `/c/${id}`, author: "a", link_id: link }))!;
+  it("keeps the newest comment per thread, drops comments of a matched post", () => {
+    const p = m.evaluate(post({ id: "p1" }))!; // thread t3_p1
+    const out = onePerThread([c("a", "t3_x", 30), c("b", "t3_x", 20), c("d", "t3_p1", 10), p]);
+    expect(out.map((x) => x.item.key)).toEqual(["t1_a", "t3_p1"]);
   });
 });
 

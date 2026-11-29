@@ -10,7 +10,7 @@ Finds Reddit posts and comments about HRMS / payroll / attendance software and w
 1. Fetch the newest posts and comments per subreddit since the last run, plus a 30-min overlap so delayed runs miss nothing.
 2. Drop removed/deleted items, AutoModerator, and self-promotion (negative keywords). On r/forhire, keep only posts with a `Hiring…` flair.
 3. Match the keywords (case-insensitive, whole words/phrases) and skip anything already emailed.
-4. If there is at least one match, send ONE email (max 30 items, then "+X more"). If there are none, send nothing.
+4. Keep one entry per thread (several matching comments in one thread become one entry). If there is at least one match, send ONE email (max 30 items, then "+X more"). If there are none, send nothing.
 5. Save the state.
 
 The first run ever only records "now" and sends nothing, so you don't get an old backlog. A subreddit added later also starts from "now".
@@ -27,6 +27,7 @@ The first run ever only records "now" and sends nothing, so you don't get an old
 ## Editing targets
 Everything is in `config/targets.json`:
 - `keywordGroups`: add or remove keywords per group (new groups are fine too).
+- `postsOnlyKeywords`: topic or brand words (e.g. `hris`, `gusto`, `web designer`) that count only in **posts**. In comments they are mostly chatter. Each must also be listed in a group.
 - `negativeKeywords`: anything matching these is dropped.
 - `subreddits`: `{ "name", "posts", "comments", "flairPrefixes"? }`.
 

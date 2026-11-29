@@ -1,7 +1,7 @@
 import { fetchSince, type Kind, type RawComment, type RawPost } from "./arcticShift.js";
 import { sendDigest } from "./brevo.js";
 import { assertEmailEnv, loadConfig, loadEnv, type Config, type Env } from "./config.js";
-import { fromComment, fromPost, Matcher, type Match } from "./filter.js";
+import { fromComment, fromPost, Matcher, onePerThread, type Match } from "./filter.js";
 import { addSeen, advance, loadState, saveState, stateKey, windowStart, type State } from "./state.js";
 
 export interface RunResult {
@@ -30,7 +30,7 @@ export async function runOnce(config: Config, env: Env, now = Math.floor(Date.no
 
   const seen = new Set(state.seen_ids);
   const newLastSeen: Record<string, number> = {};
-  const matches: Match[] = [];
+  const allMatches: Match[] = [];
   let tried = 0;
   let failed = 0;
 
@@ -49,11 +49,11 @@ export async function runOnce(config: Config, env: Env, now = Math.floor(Date.no
       const items = kind === "posts" ? (raw as RawPost[]).map(fromPost) : (raw as RawComment[]).map(fromComment);
       let hits = 0;
       for (const item of items) {
-        if (seen.has(item.key)) continue;
+        if (seen.has(item.key) || (item.kind === "comment" && seen.has(item.threadKey))) continue; // already emailed (or its thread was)
         const m = matcher.evaluate(item, { flairPrefixes: sub.flairPrefixes });
         if (m) {
           seen.add(item.key);
-          matches.push(m);
+          allMatches.push(m);
           hits++;
         }
       }
@@ -65,7 +65,9 @@ export async function runOnce(config: Config, env: Env, now = Math.floor(Date.no
     }
   }
 
-  matches.sort((a, b) => b.item.createdUtc - a.item.createdUtc);
+  allMatches.sort((a, b) => b.item.createdUtc - a.item.createdUtc);
+  // One email entry per thread (e.g. 5 comments in one r/humanresources thread -> 1).
+  const matches = onePerThread(allMatches);
 
   if (tried > 0 && failed === tried) {
     throw new Error(`All ${tried} sources failed; not sending, not saving state.`);
@@ -88,7 +90,9 @@ export async function runOnce(config: Config, env: Env, now = Math.floor(Date.no
   }
 
   Object.assign(state.last_seen, newLastSeen);
-  state.seen_ids = addSeen(state.seen_ids, matches.map((m) => m.item.key), config.seenIdsCap);
+  // Mark every matched item AND every emailed thread as seen, so collapsed comments do not resurface next run.
+  const seenNow = [...allMatches.map((m) => m.item.key), ...matches.map((m) => m.item.threadKey)];
+  state.seen_ids = addSeen(state.seen_ids, seenNow, config.seenIdsCap);
   saveState(state);
   return { matches, sourcesTried: tried, sourcesFailed: failed };
 }
