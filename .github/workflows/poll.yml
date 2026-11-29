@@ -1,0 +1,84 @@
+name: Lead Bot poll
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (print matches, no email, no state save)"
+        type: boolean
+        default: false
+      test_email:
+        description: "Only send one test email (checks Brevo setup)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: lead-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Restore state.json from the state branch
+        run: |
+          if git fetch --depth=1 origin +refs/heads/state:refs/remotes/origin/state 2>/dev/null; then
+            git show origin/state:state.json > state.json && echo "state restored" || echo "state branch has no state.json"
+          else
+            echo "no state branch yet (first run)"
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Send test email
+        if: ${{ inputs.test_email }}
+        run: npx tsx scripts/testEmail.ts
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+
+      - name: Run bot
+        if: ${{ !inputs.test_email }}
+        run: npx tsx src/index.ts
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+          SENDER_NAME: Lead Bot
+          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+
+      - name: Save state.json to the state branch (only if changed)
+        if: ${{ !inputs.test_email && !inputs.dry_run }}
+        run: |
+          [ -f state.json ] || { echo "no state.json to save"; exit 0; }
+          mv state.json "$RUNNER_TEMP/state.json"
+          git config user.name "lead-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse --verify -q origin/state >/dev/null; then
+            git checkout -q -B state origin/state
+          else
+            git checkout -q --orphan state
+            git rm -rq --cached . && git clean -fdqx -e node_modules
+          fi
+          cp "$RUNNER_TEMP/state.json" state.json
+          git add state.json
+          if git diff --cached --quiet; then
+            echo "state unchanged"
+          else
+            git commit -qm "state: $(date -u +%FT%TZ)"
+            git push -q origin state
+          fi

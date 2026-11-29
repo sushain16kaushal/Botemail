@@ -1,0 +1,27 @@
+{
+  "name": "reddit-lead-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Finds Reddit leads (HRMS / payroll / web-dev hiring) via Arctic Shift and emails a digest via Brevo. Read-only.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dry": "tsx src/index.ts --dry-run",
+    "peek": "tsx scripts/peek.ts",
+    "test-email": "tsx scripts/testEmail.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

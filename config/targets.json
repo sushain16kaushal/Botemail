@@ -1,0 +1,25 @@
+{
+  "overlapMinutes": 30,
+  "maxEmailItems": 30,
+  "seenIdsCap": 2000,
+  "keywordGroups": {
+    "hrms": [
+      "hrms", "hris", "payroll software", "attendance software", "leave management",
+      "employee management software", "hr software", "keka", "greythr", "zoho people", "razorpay payroll"
+    ],
+    "webdev": [
+      "need a website", "need a web developer", "looking for a web developer", "looking for a developer",
+      "need a developer", "hire a web developer", "build an mvp", "redesign my website"
+    ]
+  },
+  "negativeKeywords": ["[for hire]", "for hire", "i am a developer", "my services", "portfolio"],
+  "subreddits": [
+    { "name": "forhire", "posts": true, "comments": false, "flairPrefixes": ["Hiring"] },
+    { "name": "startups", "posts": true, "comments": true },
+    { "name": "SaaS", "posts": true, "comments": true },
+    { "name": "smallbusiness", "posts": true, "comments": true },
+    { "name": "Entrepreneur", "posts": true, "comments": true },
+    { "name": "humanresources", "posts": true, "comments": true },
+    { "name": "developersIndia", "posts": true, "comments": true }
+  ]
+}
